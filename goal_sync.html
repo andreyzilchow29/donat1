@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DA Goal Sync</title>
+  <style>
+    :root{
+      --bg:#0e1420;
+      --track:#1b2a3a;
+      --grad-start:#00d4ff;
+      --grad-end:#00ff88;
+      --text:#e6f1ff;
+      --sub:#8aa3b8;
+    }
+    html,body{height:100%;background:transparent;margin:0;font-family:Inter,Roboto,Segoe UI,Arial,sans-serif;}
+    .wrap{width:100%;max-width:1200px;margin:0 auto;padding:16px;}
+    .bar{
+      position:relative;
+      width:100%;
+      height:64px;
+      border-radius:14px;
+      background:linear-gradient(180deg,rgba(27,42,58,.7),rgba(27,42,58,.5));
+      border:2px solid rgba(0,212,255,.35);
+      box-shadow:0 0 24px rgba(0,212,255,.25), inset 0 0 18px rgba(0,212,255,.08);
+      overflow:hidden;
+    }
+    .fill{
+      position:absolute;left:0;top:0;height:100%;width:0%;
+      background:linear-gradient(90deg,var(--grad-start),var(--grad-end));
+      box-shadow:0 0 24px rgba(0,255,136,.3);
+      transition:width .6s cubic-bezier(.22,1,.36,1);
+    }
+    .glow{
+      position:absolute;inset:0;pointer-events:none;
+      background:radial-gradient(1200px 120px at 0% 50%,rgba(0,212,255,.18),transparent 55%);
+      mix-blend-mode:screen;
+    }
+    .content{
+      position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;height:100%;padding:0 18px;
+    }
+    .title{
+      color:var(--text);font-weight:800;letter-spacing:.5px;text-transform:uppercase;font-size:16px;
+      text-shadow:0 0 10px rgba(0,212,255,.35);
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%;
+    }
+    .stats{display:flex;align-items:center;gap:10px;color:var(--text);font-weight:700}
+    .chip{
+      background:rgba(14,20,32,.6);
+      padding:6px 10px;border-radius:10px;border:1px solid rgba(138,163,184,.25);
+      color:var(--text);font-size:14px
+    }
+    .pct{color:#00ff99;text-shadow:0 0 10px rgba(0,255,136,.5)}
+    .currency{color:var(--sub);font-weight:600}
+    .note{margin-top:10px;color:var(--sub);font-size:13px;min-height:20px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar" id="bar">
+      <div class="fill" id="fill"></div>
+      <div class="glow"></div>
+      <div class="content">
+        <div class="title" id="goalTitle">Сбор средств</div>
+        <div class="stats">
+          <div class="chip"><span id="current">0</span> <span class="currency" id="curr1">RUB</span></div>
+          <div class="chip">/ <span id="target">0</span> <span class="currency" id="curr2">RUB</span></div>
+          <div class="chip pct" id="percent">0%</div>
+        </div>
+      </div>
+    </div>
+    <div class="note" id="status">Подключение к DonationAlerts…</div>
+  </div>
+
+<script>
+/* ===================== */
+/* НАСТРОЙКИ             */
+/* ===================== */
+const ACCESS_TOKEN = '6CeBXBIA23JlybwWHGJu';  // твой токен
+
+/* ===================== */
+/* ЭЛЕМЕНТЫ UI           */
+/* ===================== */
+const el = {
+  title:   document.getElementById('goalTitle'),
+  curr:    document.getElementById('current'),
+  target:  document.getElementById('target'),
+  curr1:   document.getElementById('curr1'),
+  curr2:   document.getElementById('curr2'),
+  pct:     document.getElementById('percent'),
+  fill:    document.getElementById('fill'),
+  status:  document.getElementById('status'),
+};
+
+let goalData = {
+  id: null,
+  title: 'Сбор средств',
+  currentAmount: 0,
+  targetAmount: 1,
+  currency: 'RUB'
+};
+
+/* Обновление прогресса */
+function render(){
+  const pct = Math.max(0, Math.min(100, Math.floor((goalData.currentAmount / goalData.targetAmount) * 100)));
+  el.title.textContent = goalData.title;
+  el.curr.textContent = Math.floor(goalData.currentAmount).toLocaleString('ru-RU');
+  el.target.textContent = Math.floor(goalData.targetAmount).toLocaleString('ru-RU');
+  el.curr1.textContent = goalData.currency;
+  el.curr2.textContent = goalData.currency;
+  el.pct.textContent = pct + '%';
+  el.fill.style.width = pct + '%';
+}
+
+/* Обработка события цели из WebSocket */
+function handleGoalUpdate(data){
+  if(!data) return;
+  goalData = {
+    id: data.id || goalData.id,
+    title: data.title || goalData.title,
+    currentAmount: parseFloat(data.current_amount) || goalData.currentAmount,
+    targetAmount: parseFloat(data.target_amount) || goalData.targetAmount,
+    currency: data.currency || goalData.currency
+  };
+  render();
+}
+
+/* ============== */
+/* ПОЛУЧИТЬ ЦЕЛЬ  */
+/* ============== */
+const API = 'https://www.donationalerts.com/api/v1';
+
+async function fetchActiveGoals(){
+  try{
+    const res = await fetch(`${API}/goals?state=active`, {
+      headers:{ 'Authorization': `Bearer ${ACCESS_TOKEN}` }
+    });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const json = await res.json();
+    const goals = Array.isArray(json.data) ? json.data : [];
+    if(goals.length > 0){
+      const goal = goals[0]; // берём первую активную цель
+      handleGoalUpdate(goal);
+      el.status.textContent = '✓ Синхронизирована активная цель';
+    }else{
+      el.status.textContent = '⚠ Активных целей не найдено';
+    }
+  }catch(e){
+    el.status.textContent = 'Ошибка при получении целей: '+e.message;
+  }
+}
+
+/* ==================== */
+/* WEBSOCKET + GOALS    */
+/* ==================== */
+const WS_URL = 'wss://centrifugo.donationalerts.com/connection/websocket';
+
+let ws = null;
+let userId = null;
+let socketConnectionToken = null;
+let clientId = null;
+let wsReady = false;
+
+async function getUserOAuth(){
+  const res = await fetch(`${API}/user/oauth`, {
+    headers:{ 'Authorization': `Bearer ${ACCESS_TOKEN}` }
+  });
+  if(!res.ok) throw new Error('user/oauth failed');
+  const json = await res.json();
+  userId = json?.data?.id;
+  socketConnectionToken = json?.data?.socket_connection_token;
+}
+
+function wsSend(obj){
+  if(ws && ws.readyState === 1){
+    ws.send(JSON.stringify(obj));
+  }
+}
+
+async function openWS(){
+  await getUserOAuth();
+  ws = new WebSocket(WS_URL);
+  
+  ws.onopen = () => {
+    el.status.textContent = 'WS подключен → авторизация…';
+    // Отправляем соединительный токен для авторизации
+    wsSend({ params:{ token: socketConnectionToken }, id: 1 });
+  };
+  
+  ws.onmessage = async (ev) => {
+    try{
+      const msg = JSON.parse(ev.data);
+
+      // Получили client_id после успешной авторизации
+      if(msg?.result?.client && !clientId){
+        clientId = msg.result.client;
+        el.status.textContent = 'WS готов → запрос подписок на цели…';
+        
+        // Запрашиваем subscription tokens для каналов целей
+        const subRes = await fetch(`${API}/centrifuge/subscribe`,{
+          method:'POST',
+          headers:{
+            'Authorization': `Bearer ${ACCESS_TOKEN}`,
+            'Content-Type':'application/json'
+          },
+          body: JSON.stringify({
+            client: clientId,
+            channels: [`$goals:goal_${userId}`]
+          })
+        });
+        
+        const subJson = await subRes.json();
+        const goalChannel = Array.isArray(subJson.channels) ? subJson.channels[0] : null;
+        
+        if(goalChannel?.channel && goalChannel?.token){
+          // Подписываемся на канал целей
+          wsSend({ 
+            params:{ channel: goalChannel.channel, token: goalChannel.token }, 
+            method:1, 
+            id:2 
+          });
+          el.status.textContent = '✓ Подписаны на события целей';
+          wsReady = true;
+        }
+        return;
+      }
+
+      // Обработка публикаций (события целей)
+      const publication = msg?.result?.publication || msg?.publication;
+      if(publication && publication.channel?.includes('$goals:goal')){
+        const goalUpdate = publication.data || {};
+        handleGoalUpdate(goalUpdate);
+      }
+    }catch(e){
+      console.error('WS message error:', e);
+    }
+  };
+  
+  ws.onerror = (err) => {
+    el.status.textContent = 'WS ошибка, попытка восстановления…';
+    console.error('WS error:', err);
+  };
+  
+  ws.onclose = () => {
+    wsReady = false;
+    el.status.textContent = 'WS закрыт, переподключение…';
+    setTimeout(() => openWS().catch(() => {}), 3000);
+  };
+}
+
+/* ============== */
+/* ИНИЦИАЛИЗАЦИЯ  */
+/* ============== */
+(async function init(){
+  try{
+    render();
+    
+    // Загружаем активную цель
+    await fetchActiveGoals();
+    
+    // Открываем WebSocket для реального времени
+    await openWS();
+    
+  }catch(e){
+    el.status.textContent = 'Ошибка инициализации: '+e.message;
+    console.error('Init error:', e);
+  }
+})();
+</script>
+</body>
+</html>
